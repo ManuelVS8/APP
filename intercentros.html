@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intercentros de Ajedrez</title>
+<style>
+:root{--azul:#14365c;--oro:#e2a93b;--fondo:#f3f5f8;--linea:#dde3ea;--siurot:#fff3cf}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--fondo);color:#1b2430}
+header{background:var(--azul);color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center}
+header img{height:40px}
+header h1{font-size:1.1rem;margin:0}
+header small{opacity:.8}
+main{max-width:980px;margin:0 auto;padding:12px}
+button{font:inherit;border:1px solid var(--linea);background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;color:inherit}
+button.pri{background:var(--azul);border-color:var(--azul);color:#fff}
+button.on{background:var(--oro);border-color:var(--oro);font-weight:600}
+.barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.drop{border:2px dashed #9fb0c3;border-radius:12px;padding:14px;text-align:center;background:#fff;margin-bottom:10px}
+.drop.sobre{border-color:var(--oro);background:var(--siurot)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;justify-content:center}
+.chip{font-size:.8rem;padding:2px 9px;border-radius:99px;background:#e8edf3;color:#667}
+.chip.ok{background:#d7f0dc;color:#14602a}
+nav{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
+h2{font-size:1.05rem;margin:14px 0 8px}
+.tabla{overflow-x:auto;background:#fff;border:1px solid var(--linea);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--linea);white-space:nowrap}
+th{font-size:.75rem;color:#667;text-transform:uppercase}
+td.n,th.n{text-align:left;white-space:normal;min-width:150px}
+td.n small{display:block;color:#778}
+tr.s td{background:var(--siurot)}
+.pts{font-weight:700}
+.aviso{background:#fde8e4;border:1px solid #f3b7ab;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:.9rem}
+.partida{background:#fff;border:1px solid var(--linea);border-radius:10px;padding:8px 10px;margin-bottom:6px;display:grid;grid-template-columns:28px 1fr auto 1fr;gap:8px;align-items:center;font-size:.9rem}
+.partida.s{background:var(--siurot)}
+.partida .negras{text-align:right}
+.res{display:flex;gap:3px}
+.res button{padding:6px 0;width:34px}
+.res b{display:inline-block;min-width:64px;text-align:center}
+.vacio{text-align:center;color:#667;padding:30px}
+dialog{border:0;border-radius:12px;padding:20px;max-width:340px;box-shadow:0 10px 40px #0005}
+dialog::backdrop{background:#0006}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#1b2430;color:#fff;padding:10px 16px;border-radius:10px;font-size:.9rem;max-width:92vw;display:none;z-index:9;white-space:pre-line}
+@media(max-width:600px){
+  main{padding:8px}
+  table{font-size:.82rem}
+  th,td{padding:6px 4px}
+  td.n,th.n{min-width:110px}
+  .partida{grid-template-columns:22px 1fr 1fr}
+  .partida .res{grid-column:1/-1;grid-row:2;justify-content:center}
+}
+@media print{header img,.drop,nav,.barra{display:none}header{background:none;color:#000}.tabla{overflow:visible;border:0}}
+</style>
+</head>
+<body>
+<header>
+  <img src="https://raw.githubusercontent.com/ManuelVS8/Audios-juegos-SCIENCE/refs/heads/main/Web_Siurot/Logo_web.png" alt="" onerror="this.remove()">
+  <div><h1>Intercentros de Ajedrez</h1><small id="sub">IES Delgado Hernández</small></div>
+</header>
+<main>
+  <div class="drop" id="drop">
+    <div class="barra" style="justify-content:center">
+      <button class="pri" id="bImp">Importar PDF</button>
+      <button id="bNuevo">Borrar todo</button>
+    </div>
+    <input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+    <div class="chips" id="chips"></div>
+  </div>
+  <nav id="nav">
+    <button data-v="ind">Individual</button>
+    <button data-v="cen">Centros</button>
+    <button data-v="ron">Rondas</button>
+  </nav>
+  <section id="vista"></section>
+</main>
+<dialog id="dlg"><p id="dlgTxt"></p><div class="barra" style="justify-content:flex-end"><button id="dlgNo">Cancelar</button><button class="pri" id="dlgSi">Aceptar</button></div></dialog>
+<div id="toast"></div>
+
+<script type="module">
+const PDFJS='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
+const CLAVE='intercentros_v1';
+const $=id=>document.getElementById(id);
+const vacio=()=>({titulo:'',jugadores:{},rondas:{},manual:{},final:null,total:7});
+let E=cargar(), vista='ind', rondaSel=null;
+
+function cargar(){try{return Object.assign(vacio(),JSON.parse(localStorage.getItem(CLAVE)))}catch{return vacio()}}
+function guardar(){try{localStorage.setItem(CLAVE,JSON.stringify(E))}catch{toast('No se puede guardar en este navegador.')}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num=s=>{s=String(s).trim().replace(',','.');return s.endsWith('½')?(parseFloat(s)||0)+.5:parseFloat(s)};
+const fmt=n=>{if(n==null)return'–';const e=Math.floor(n),r=n-e;if(r===.5)return(e||'')+'½';return String(n).replace('.',',')};
+const esSiurot=c=>/siurot/i.test(c||'');
+
+/* ---------- Lectura de PDF ---------- */
+let pdfjs;
+async function lineas(file){
+  if(!pdfjs){
+    pdfjs=await import(PDFJS+'pdf.min.mjs');
+    const w=await (await fetch(PDFJS+'pdf.worker.min.mjs')).blob();
+    pdfjs.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([w],{type:'text/javascript'}));
+  }
+  const tarea=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())});
+  const doc=await tarea.promise, out=[];
+  for(let p=1;p<=doc.numPages;p++){
+    const items=(await (await doc.getPage(p)).getTextContent()).items.filter(i=>i.str.trim())
+      .map(i=>({x:i.transform[4],y:i.transform[5],s:i.str.trim()})).sort((a,b)=>b.y-a.y||a.x-b.x);
+    let fila=[],y=null;
+    const cierra=()=>{if(fila.length)out.push(fila.sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ').replace(/\s+/g,' '))};
+    for(const i of items){if(y===null||Math.abs(i.y-y)>3){cierra();fila=[];y=i.y}fila.push(i)}
+    cierra();
+  }
+  await tarea.destroy();
+  return out;
+}
+
+const P='(\\d*½|\\d+(?:[.,]5)?)';
+const RE_PARTIDA=new RegExp(`^(\\d+) (\\d+) (\\D+?) ${P}(?: ([01½+\\-]+ ?[-–:] ?[01½+\\-]+))? ${P} (\\D+?) (\\d+)$`);
+const RE_LIBRE=new RegExp(`^(\\d+) (\\d+) (\\D+?) ${P}(?: ${P})? (bye|descans|libre|no empar|not paired|spielfrei)`,'i');
+
+function analizar(L){
+  const titulo=L.find(l=>/torneo|intercentros|interescolar/i.test(l))||L[0]||'';
+  const ronda=L.map(l=>l.match(/^Ronda (\d+)/i)).find(Boolean);
+  if(ronda){
+    const partidas=[];
+    for(const l of L){
+      let m=l.match(RE_PARTIDA);
+      if(m){partidas.push({mesa:+m[1],b:+m[2],nb:m[3],pb:num(m[4]),res:m[5]||null,pn:num(m[6]),nn:m[7],n:+m[8]});continue}
+      m=l.match(RE_LIBRE);
+      if(m)partidas.push({mesa:+m[1],b:+m[2],nb:m[3],pb:num(m[4]),n:null});
+    }
+    if(!partidas.length)throw'no encuentro las partidas';
+    return{tipo:'ronda',titulo,n:+ronda[1],partidas};
+  }
+  const cab=L.findIndex(l=>/SNo/i.test(l)&&/Nombre/i.test(l));
+  if(cab<0)throw'no reconozco el formato';
+  const esClas=/\bPts\b/.test(L[cab]);
+  const filas=[];
+  for(const l of L.slice(cab+1)){
+    if(/Swiss-Manager|^Mail:/i.test(l))continue;
+    const ini=l.match(/^(?:(\d+) )?(\d+) (\D.*)$/);
+    if(!ini)continue;
+    const puesto=esClas?(ini[1]?+ini[1]:null):null;
+    const sno=+ini[2];
+    let resto=ini[3];
+    let vals=[];
+    if(esClas){
+      const cola=resto.match(/((?: (?:\d*½|\d+(?:,\d+)?))+)$/);
+      if(!cola)continue;
+      vals=cola[1].trim().split(' ');
+      resto=resto.slice(0,-cola[1].length);
+    }
+    // con clasificación, el Elo queda antes del club y no entra en la cola
+    const m=resto.match(/^(\D+?) (\d+) (?:([A-Z]{2,3}) )?(.+)$/);
+    if(!m)continue;
+    filas.push({sno,puesto,nombre:m[1],elo:+m[2],club:m[4],vals:vals.map(num)});
+  }
+  if(!filas.length)throw'no encuentro los jugadores';
+  if(!esClas)return{tipo:'jugadores',titulo,filas};
+  let ult=0;
+  filas.forEach(f=>{if(f.puesto)ult=f.puesto;else f.puesto=ult});
+  const trasRonda=L.map(l=>l.match(/(?:después de|tras) (?:la )?ronda (\d+)|after (?:round )?(\d+)/i)).find(Boolean);
+  return{tipo:'clasificacion',titulo,filas,ronda:trasRonda?+(trasRonda[1]||trasRonda[2]):null};
+}
+
+/* Comprueba que el PDF es del mismo torneo que lo ya guardado */
+function choca(d){
+  if(E.titulo&&d.titulo&&d.titulo!==E.titulo)return true;
+  const pares=d.tipo==='ronda'?d.partidas.flatMap(p=>[[p.b,p.nb],[p.n,p.nn]]):d.filas.map(f=>[f.sno,f.nombre]);
+  return pares.some(([s,n])=>s&&E.jugadores[s]&&E.jugadores[s].nombre!==n);
+}
+function anota(sno,datos){E.jugadores[sno]=Object.assign(E.jugadores[sno]||{},datos)}
+function incorporar(d){
+  if(d.titulo)E.titulo=d.titulo;
+  if(d.tipo==='jugadores')d.filas.forEach(f=>anota(f.sno,{nombre:f.nombre,club:f.club,elo:f.elo}));
+  else if(d.tipo==='ronda'){
+    d.partidas.forEach(p=>{anota(p.b,{nombre:p.nb});if(p.n)anota(p.n,{nombre:p.nn})});
+    E.rondas[d.n]=d.partidas.map(({mesa,b,n,pb,pn,res})=>({mesa,b,n,pb,pn,res}));
+    Object.keys(E.manual).forEach(k=>{if(k.startsWith(d.n+':'))delete E.manual[k]});
+    E.total=Math.max(E.total,d.n);
+  }else{
+    d.filas.forEach(f=>anota(f.sno,{nombre:f.nombre,club:f.club,elo:f.elo}));
+    E.final={ronda:d.ronda,filas:d.filas.map(f=>({sno:f.sno,puesto:f.puesto,pts:f.vals[0],bh:f.vals[1],ps:f.vals[2],sb:f.vals[3]}))};
+  }
+}
+
+async function importar(files){
+  const ok=[],mal=[],leidos=[];
+  for(const f of files){
+    try{leidos.push({f,d:analizar(await lineas(f))})}
+    catch(e){console.warn(f.name,e);mal.push(`${f.name}: ${typeof e==='string'?e:'no se puede leer'}`)}
+  }
+  // primero la lista de jugadores, luego rondas en orden y al final la clasificación
+  const orden=d=>d.tipo==='jugadores'?0:d.tipo==='ronda'?d.n:99;
+  leidos.sort((a,b)=>orden(a.d)-orden(b.d));
+  for(const{f,d}of leidos){
+    if(choca(d)){
+      if(!await preguntar(`«${f.name}» parece de otro torneo. ¿Borrar el actual y empezar con este?`))continue;
+      E=vacio();rondaSel=null;
+    }
+    incorporar(d);
+    ok.push(d.tipo==='ronda'?'Ronda '+d.n:d.tipo==='jugadores'?'Jugadores':'Clasificación');
+  }
+  guardar();pintar();
+  toast([ok.length?'Importado: '+ok.join(', '):'',...mal].filter(Boolean).join('\n')||'Nada importado');
+}
+
+/* ---------- Cálculo ---------- */
+const nRondas=()=>Object.keys(E.rondas).map(Number).sort((a,b)=>a-b);
+
+function puntosAntes(r){
+  const m={};
+  (E.rondas[r]||[]).forEach(p=>{m[p.b]=p.pb;if(p.n)m[p.n]=p.pn});
+  return m;
+}
+/* Puntos tras la ronda r: de la ronda siguiente o de la clasificación final */
+function puntosTras(r){
+  const m=puntosAntes(r+1);
+  if(E.final&&(E.final.ronda||E.total)===r)E.final.filas.forEach(f=>m[f.sno]=f.pts);
+  return m;
+}
+/* Resultado de una partida: {b,n,origen} o null */
+function resultado(r,p){
+  const des=puntosTras(r);
+  let b=null,n=null;
+  const valido=x=>x===0||x===.5||x===1;
+  if(des[p.b]!=null&&valido(des[p.b]-p.pb))b=des[p.b]-p.pb;
+  if(p.n&&des[p.n]!=null&&valido(des[p.n]-p.pn))n=des[p.n]-p.pn;
+  if(b!=null||n!=null){
+    if(b==null)b=1-n;
+    if(n==null&&p.n)n=1-b;
+    return{b,n,origen:'pdf'};
+  }
+  if(p.res){
+    const[x,y]=p.res.split(/[-–:]/).map(s=>s.trim()).map(s=>s==='+'?1:s==='-'?0:num(s));
+    if(valido(x)&&valido(y))return{b:x,n:y,origen:'pdf'};
+  }
+  const man=E.manual[r+':'+p.mesa];
+  if(man!=null)return{b:man,n:1-man,origen:'manual'};
+  if(!p.n)return{b:1,n:null,origen:'libre'};
+  return null;
+}
+
+function calcular(){
+  const J={};
+  for(const s in E.jugadores)J[s]={sno:+s,...E.jugadores[s],pts:0,rivales:[],porRonda:{}};
+  const rondas=nRondas(),avisos=[];
+  let hasta=0;
+  for(const r of rondas){
+    let con=0;
+    for(const p of E.rondas[r]){
+      const res=resultado(r,p);
+      if(!res)continue;
+      con++;
+      J[p.b].porRonda[r]=res.b;
+      if(p.n){
+        J[p.n].porRonda[r]=res.n;
+        J[p.b].rivales.push([p.n,res.b]);J[p.n].rivales.push([p.b,res.n]);
+      }
+    }
+    if(con)hasta=r;
+    if(con&&con<E.rondas[r].length)avisos.push(`Ronda ${r}: faltan ${E.rondas[r].length-con} resultados.`);
+  }
+  const faltan=[];
+  for(let r=1;r<hasta;r++)if(!E.rondas[r])faltan.push(r);
+  if(faltan.length)avisos.push(`Falta el PDF de la ronda ${faltan.join(', ')}: los desempates no son exactos.`);
+
+  // puntos: el dato del PDF manda sobre la suma
+  const ultima=rondas.at(-1)||0;
+  const oficial=hasta?puntosTras(hasta):{};
+  const base=ultima>hasta?puntosAntes(ultima):{};
+  for(const j of Object.values(J)){
+    let acum=0;j.ps=0;
+    for(let r=1;r<=hasta;r++){
+      const antes=E.rondas[r+1]?puntosAntes(r+1)[j.sno]:null;
+      acum=antes!=null?antes:acum+(j.porRonda[r]||0);
+      j.ps+=acum;
+    }
+    j.pts=oficial[j.sno]??base[j.sno]??acum;
+  }
+  for(const j of Object.values(J)){
+    j.bh=j.rivales.reduce((t,[s])=>t+J[s].pts,0);
+    j.sb=j.rivales.reduce((t,[s,res])=>t+res*J[s].pts,0);
+  }
+  return{J,hasta,avisos};
+}
+
+const igual=(a,b)=>a.pts===b.pts&&a.bh===b.bh&&a.ps===b.ps&&a.sb===b.sb;
+function individual(){
+  const c=calcular();
+  const oficial=E.final&&(E.final.ronda||E.total)>=c.hasta;
+  let lista;
+  if(oficial){
+    lista=E.final.filas.map(f=>({...c.J[f.sno],...f}));
+  }else{
+    lista=Object.values(c.J).sort((a,b)=>b.pts-a.pts||b.bh-a.bh||b.ps-a.ps||b.sb-a.sb||a.sno-b.sno);
+    lista.forEach((j,i)=>j.puesto=i&&igual(j,lista[i-1])?lista[i-1].puesto:i+1);
+  }
+  return{...c,lista,oficial};
+}
+function centros(lista){
+  const C={};
+  lista.forEach(j=>{if(j.club)(C[j.club]??=[]).push(j.pts)});
+  const l=Object.entries(C).map(([club,v])=>{
+    v.sort((a,b)=>b-a);const top=v.slice(0,4);
+    return{club,top,total:top.reduce((a,b)=>a+b,0)};
+  });
+  const cmp=(a,b)=>{
+    if(b.total!==a.total)return b.total-a.total;
+    for(let i=0;i<4;i++){const d=(b.top[i]||0)-(a.top[i]||0);if(d)return d}
+    return 0;
+  };
+  l.sort((a,b)=>cmp(a,b)||a.club.localeCompare(b.club,'es'));
+  l.forEach((c,i)=>c.puesto=i&&!cmp(c,l[i-1])?l[i-1].puesto:i+1);
+  return l;
+}
+
+/* ---------- Pantalla ---------- */
+function pintar(){
+  const rondas=nRondas(),hayJ=Object.keys(E.jugadores).length;
+  $('sub').textContent=E.titulo||'IES Delgado Hernández';
+  const chip=(t,ok)=>`<span class="chip${ok?' ok':''}">${t}</span>`;
+  $('chips').innerHTML=chip('Jugadores',Object.values(E.jugadores).some(j=>j.club))
+    +Array.from({length:E.total},(_,i)=>chip('R'+(i+1),E.rondas[i+1])).join('')+chip('Final',E.final);
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===vista));
+  const v=$('vista');
+  if(!hayJ){v.innerHTML='<p class="vacio">Importa los PDF para empezar.</p>';return}
+  const c=individual();
+  const estado=c.oficial?'Clasificación oficial':c.hasta?`Provisional tras la ronda ${c.hasta}`:'Sin resultados todavía';
+  let h=`<div class="barra" style="justify-content:space-between"><h2>${estado}</h2>${vista==='ron'?'':'<button id="bPrint">Imprimir</button>'}</div>`;
+  h+=c.avisos.map(a=>`<div class="aviso">${a}</div>`).join('');
+  if(!Object.values(E.jugadores).some(j=>j.club))h+='<div class="aviso">Falta el PDF de jugadores (sin él no hay centros).</div>';
+  if(vista==='ind'){
+    h+=`<div class="tabla"><table><tr><th>#</th><th class="n">Jugador</th><th>Pts</th><th title="Buchholz">BH</th><th title="Progresivo">PS</th><th title="Sonneborn-Berger">SB</th></tr>`
+     +c.lista.map(j=>`<tr class="${esSiurot(j.club)?'s':''}"><td>${j.puesto}</td><td class="n">${esc(j.nombre)}<small>${esc(j.club||'')}</small></td><td class="pts">${fmt(j.pts)}</td><td>${fmt(j.bh)}</td><td>${fmt(j.ps)}</td><td>${fmt(j.sb)}</td></tr>`).join('')
+     +'</table></div>';
+  }else if(vista==='cen'){
+    h+=`<div class="tabla"><table><tr><th>#</th><th class="n">Centro</th><th>Total</th><th>4 mejores</th></tr>`
+     +centros(c.lista).map(x=>`<tr class="${esSiurot(x.club)?'s':''}"><td>${x.puesto}</td><td class="n">${esc(x.club)}</td><td class="pts">${fmt(x.total)}</td><td>${x.top.map(fmt).join(' · ')}</td></tr>`).join('')
+     +'</table></div>';
+  }else{
+    if(!rondas.length)h+='<p class="vacio">Aún no hay rondas.</p>';
+    else{
+      if(!E.rondas[rondaSel])rondaSel=rondas.at(-1);
+      h+=`<div class="barra" style="margin-bottom:8px">${rondas.map(r=>`<button data-r="${r}" class="${r===rondaSel?'on':''}">${r}</button>`).join('')}</div>`;
+      const nom=s=>esc(E.jugadores[s]?.nombre||'');
+      h+=E.rondas[rondaSel].map(p=>{
+        const res=resultado(rondaSel,p),s=[p.b,p.n].some(x=>esSiurot(E.jugadores[x]?.club));
+        let m;
+        if(res&&res.origen!=='manual')m=p.n?`<b>${fmt(res.b)} - ${fmt(res.n)}</b>`:'<b>Libre</b>';
+        else m=[[1,'1'],[.5,'½'],[0,'0']].map(([val,t])=>`<button data-m="${p.mesa}" data-val="${val}" class="${res&&res.b===val?'on':''}" aria-label="Blancas ${t}">${t}</button>`).join('');
+        return`<div class="partida${s?' s':''}"><span>${p.mesa}</span><span>⚪ ${nom(p.b)}</span><span class="res">${m}</span><span class="negras">${p.n?nom(p.n)+' ⚫':'—'}</span></div>`;
+      }).join('');
+      if(E.rondas[rondaSel].some(p=>{const r=resultado(rondaSel,p);return!r||r.origen==='manual'}))
+        h+='<p class="vacio">Los botones marcan el resultado de las blancas.</p>';
+    }
+  }
+  v.innerHTML=h;
+}
+
+$('vista').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='bPrint')print();
+  else if(b.dataset.r){rondaSel=+b.dataset.r;pintar()}
+  else if(b.dataset.m){
+    const k=rondaSel+':'+b.dataset.m,val=+b.dataset.val;
+    if(E.manual[k]===val)delete E.manual[k];else E.manual[k]=val;
+    guardar();pintar();
+  }
+};
+
+/* Botón Atrás: vuelve a Individual antes de salir */
+$('nav').onclick=e=>{
+  const v=e.target.dataset.v;if(!v||v===vista)return;
+  if(v==='ind'){history.back();return}
+  if(vista==='ind')history.pushState({v},'');else history.replaceState({v},'');
+  vista=v;pintar();
+};
+history.replaceState({v:'ind'},'');
+addEventListener('popstate',e=>{
+  if($('dlg').open)$('dlg').close('no');
+  vista=e.state?.v||'ind';pintar();
+});
+
+let tt;
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',5000)}
+function preguntar(t){
+  return new Promise(ok=>{
+    const d=$('dlg');$('dlgTxt').textContent=t;d.returnValue='no';
+    d.onclose=()=>ok(d.returnValue==='si');d.showModal();
+  });
+}
+$('dlgSi').onclick=()=>$('dlg').close('si');
+$('dlgNo').onclick=()=>$('dlg').close('no');
+
+$('bImp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=[...e.target.files];e.target.value='';if(f.length)await importar(f)};
+$('bNuevo').onclick=async()=>{
+  if(await preguntar('¿Borrar todo lo importado?')){E=vacio();rondaSel=null;guardar();pintar()}
+};
+const drop=$('drop');
+addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('sobre')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.classList.remove('sobre')});
+addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('sobre');const f=[...e.dataTransfer.files];if(f.length)importar(f)});
+
+pintar();
+</script>
+</body>
+</html>
